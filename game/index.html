@@ -1,0 +1,108 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Emberfall — a roguelike deckbuilder</title><!-- revised: intent readout and draft rewards tuned -->
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1200px 700px at 50% -10%,#4a1f3d,#160d22 60%,#0b0714);color:#f3e9d2;font-family:Georgia,serif;min-height:100vh}
+header{display:flex;justify-content:space-between;align-items:center;padding:14px 26px;border-bottom:1px solid #ffffff22;background:#00000033}
+h1{margin:0;font-size:34px;letter-spacing:4px;color:#ffb347;text-shadow:0 0 24px #ff6b0055}
+.stats{display:flex;gap:18px;font-size:18px}.stats b{color:#ffd98a}
+main{max-width:1180px;margin:0 auto;padding:18px}
+.panel{background:linear-gradient(180deg,#2a1838ee,#1a1028ee);border:1px solid #ffb34755;border-radius:16px;padding:20px;box-shadow:0 20px 60px #000a}
+#map{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin:18px 0}
+.node{width:150px;padding:16px 10px;text-align:center;border-radius:14px;border:2px solid #ffffff33;background:#ffffff10;cursor:pointer;transition:.15s}
+.node:hover{transform:translateY(-4px);border-color:#ffb347}.node .ic{font-size:42px}.node.done{opacity:.35;cursor:default}.node.locked{opacity:.25;cursor:default}
+#arena{display:flex;justify-content:space-between;align-items:flex-end;min-height:270px;padding:10px 40px;background:radial-gradient(600px 240px at 50% 100%,#ff6b0033,transparent),linear-gradient(#0000,#0006);border-radius:14px}
+.fighter{text-align:center;width:300px}.sprite{font-size:118px;line-height:1;filter:drop-shadow(0 18px 18px #000);animation:bob 2.2s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-10px)}}.shake{animation:shake .35s}@keyframes shake{25%{transform:translateX(-9px)}75%{transform:translateX(9px)}}
+.bar{height:20px;background:#0009;border:1px solid #fff5;border-radius:10px;overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:linear-gradient(90deg,#e63946,#ffb347);transition:width .4s}
+.intent{display:inline-block;background:#7f1d1d;border:1px solid #fca5a5;padding:4px 12px;border-radius:20px;font-size:15px}
+#hand{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:16px;min-height:196px}
+.card{width:158px;height:196px;border-radius:14px;padding:10px;cursor:pointer;position:relative;color:#20142e;background:linear-gradient(180deg,#ffe8b3,#f5c86e);border:3px solid #8a5a12;box-shadow:0 10px 24px #0009;transition:.15s}
+.card:hover{transform:translateY(-14px) rotate(-1deg)}.card.skill{background:linear-gradient(180deg,#bde0fe,#7fb3e8);border-color:#24507e}
+.card.power{background:linear-gradient(180deg,#e0aaff,#9d4edd);border-color:#5a189a;color:#fff}
+.card.disabled{filter:grayscale(.8) brightness(.6);cursor:not-allowed}
+.cost{position:absolute;top:-10px;left:-10px;width:38px;height:38px;border-radius:50%;background:#ff6b00;color:#fff;font-size:20px;font-weight:bold;display:flex;align-items:center;justify-content:center;border:2px solid #fff}
+.card h3{margin:4px 0 2px;font-size:19px;text-align:center}.card .art{font-size:52px;text-align:center;margin:6px}.card p{margin:0;font-size:14.5px;text-align:center;line-height:1.35}
+button{background:linear-gradient(180deg,#ffb347,#ff6b00);border:0;color:#2a1200;font-family:inherit;font-size:18px;font-weight:bold;padding:12px 26px;border-radius:12px;cursor:pointer;box-shadow:0 6px 18px #0008}
+button:hover{filter:brightness(1.1)} .row{display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:12px;flex-wrap:wrap}
+.pile{background:#0007;border:1px solid #fff3;padding:8px 14px;border-radius:10px}
+#log{height:86px;overflow:auto;background:#0008;border-radius:10px;padding:10px 14px;font-size:15px;line-height:1.5;margin-top:14px}
+.rewards{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin:20px}.hidden{display:none}
+.float{position:fixed;font-size:34px;font-weight:bold;color:#ffd166;text-shadow:0 2px 8px #000;pointer-events:none;animation:up 1s forwards;z-index:9}
+@keyframes up{to{transform:translateY(-70px);opacity:0}}
+</style></head><body>
+<header><h1>🔥 EMBERFALL</h1><div class="stats"><span>❤️ <b id="hp">70/70</b></span><span>🪙 <b id="gold">50</b></span><span>🗺️ Floor <b id="floor">1</b></span><span>🃏 Deck <b id="deckn">10</b></span><span id="relics"></span></div></header>
+<main><div class="panel" id="screen"></div><div id="log"></div></main>
+<script>
+const $=id=>document.getElementById(id);
+const CARDS={
+ strike:{n:'Strike',c:1,t:'attack',art:'⚔️',d:'Deal 6 damage.',fn:s=>hit(6)},
+ defend:{n:'Defend',c:1,t:'skill',art:'🛡️',d:'Gain 5 Block.',fn:s=>block(5)},
+ bash:{n:'Ember Bash',c:2,t:'attack',art:'🔨',d:'Deal 10 damage. Apply 2 Vulnerable.',fn:s=>{hit(10);s.enemy.vuln+=2}},
+ twin:{n:'Twin Fang',c:1,t:'attack',art:'🗡️',d:'Deal 4 damage twice.',fn:s=>{hit(4);hit(4)}},
+ flame:{n:'Flame Wave',c:2,t:'attack',art:'🌊',d:'Deal 9 damage. Gain 1 Energy next turn.',fn:s=>{hit(9);s.nextEnergy++}},
+ iron:{n:'Iron Skin',c:1,t:'skill',art:'🧱',d:'Gain 8 Block.',fn:s=>block(8)},
+ draw:{n:'Battle Trance',c:0,t:'skill',art:'🧘',d:'Draw 2 cards.',fn:s=>drawCards(2)},
+ rage:{n:'Rage',c:1,t:'power',art:'😡',d:'Gain 2 Strength.',fn:s=>{s.str+=2;log('Strength rises to '+s.str)}},
+ venom:{n:'Venom Dart',c:1,t:'attack',art:'☠️',d:'Deal 3 damage. Apply 4 Poison.',fn:s=>{hit(3);s.enemy.poison+=4}},
+ heal:{n:'Second Wind',c:1,t:'skill',art:'💚',d:'Heal 6 HP. Exhaust.',exhaust:true,fn:s=>heal(6)},
+ meteor:{n:'Meteor',c:3,t:'attack',art:'☄️',d:'Deal 24 damage.',fn:s=>hit(24)},
+ surge:{n:'Adrenaline',c:0,t:'skill',art:'⚡',d:'Gain 1 Energy. Draw 1.',fn:s=>{s.energy++;drawCards(1)}},
+};
+const ENEMIES=[
+ {n:'Cinder Imp',art:'👺',hp:28,moves:[['attack',7],['attack',9],['buff',2]]},
+ {n:'Ash Golem',art:'🗿',hp:42,moves:[['attack',10],['block',12],['attack',14]]},
+ {n:'Hex Witch',art:'🧙‍♀️',hp:34,moves:[['attack',8],['poison',3],['attack',12]]},
+ {n:'Ember Knight',art:'♞',hp:52,moves:[['attack',12],['attack',8],['buff',3]]},
+ {n:'PYRE TYRANT',art:'🐉',hp:95,moves:[['attack',16],['attack',10],['buff',3],['attack',22]]},
+];
+let S;
+function newRun(){S={hp:70,maxhp:70,gold:50,floor:1,node:0,deck:['strike','strike','strike','strike','defend','defend','defend','bash','twin','draw'],relics:[],str:0};log('You descend into Emberfall. Choose your path.');showMap();sync()}
+function sync(){$('hp').textContent=S.hp+'/'+S.maxhp;$('gold').textContent=S.gold;$('floor').textContent=S.floor;$('deckn').textContent=S.deck.length;$('relics').textContent=S.relics.join(' ')}
+function log(m){$('log').innerHTML+='<div>'+m+'</div>';$('log').scrollTop=9999}
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+const PATH=[['⚔️','Battle'],['⚔️','Battle'],['❓','Event'],['🔥','Rest'],['⚔️','Elite'],['💎','Treasure'],['⚔️','Battle'],['🔥','Rest'],['🐉','BOSS']];
+function showMap(){sync();$('screen').innerHTML='<h2 style="text-align:center">Choose your path through the burning spire</h2><div id="map">'+PATH.map((p,i)=>'<div class="node '+(i<S.node?'done':i>S.node?'locked':'')+'" '+(i===S.node?'onclick="enterNode()"':'')+'><div class="ic">'+p[0]+'</div><b>'+p[1]+'</b><div>Floor '+(i+1)+'</div></div>').join('')+'</div><p style="text-align:center">Build your deck, survive elites, slay the Pyre Tyrant. Death is permanent — every run teaches.</p>'}
+function enterNode(){const kind=PATH[S.node][1];
+ if(kind==='Rest'){$('screen').innerHTML='<h2 style="text-align:center">🔥 Campfire</h2><p style="text-align:center">The flames whisper. Rest or sharpen your deck?</p><div class="rewards"><button onclick="restHeal()">Rest: heal 30%</button><button onclick="restUpgrade()">Smith: +5 max HP</button></div>'}
+ else if(kind==='Treasure'){const r=['🪬','🧿','🔮','🪙'][Math.floor(Math.random()*4)];S.relics.push(r);S.gold+=40;log('Treasure! Relic '+r+' and 40 gold.');S.node++;showMap()}
+ else if(kind==='Event'){const ev=Math.random()<.5;$('screen').innerHTML='<h2 style="text-align:center">❓ A shrine of embers</h2><p style="text-align:center">'+(ev?'Offer blood for power?':'A wandering merchant offers a card.')+'</p><div class="rewards"><button onclick="eventChoice(true)">Accept</button><button onclick="eventChoice(false)">Walk away</button></div>'}
+ else startBattle(kind)}
+function restHeal(){heal(Math.floor(S.maxhp*.3));S.node++;showMap()}
+function restUpgrade(){S.maxhp+=5;heal(5);log('Forged stronger. Max HP '+S.maxhp);S.node++;showMap()}
+function eventChoice(yes){if(yes){S.hp=Math.max(1,S.hp-8);S.deck.push(['meteor','rage','venom','surge'][Math.floor(Math.random()*4)]);log('The shrine takes 8 HP and grants a rare card.')}S.node++;showMap()}
+let B=null;
+function startBattle(kind){const idx=kind==='BOSS'?4:kind==='Elite'?3:Math.floor(Math.random()*3);const e=JSON.parse(JSON.stringify(ENEMIES[idx]));
+ if(kind==='Elite')e.hp+=18;e.maxhp=e.hp;e.vuln=0;e.poison=0;e.block=0;e.str=0;e.turn=0;
+ B={enemy:e,kind,draw:shuffle([...S.deck]),hand:[],discard:[],energy:3,nextEnergy:0,block:0,str:S.relics.length};S.str=0;
+ log('⚔️ '+e.n+' blocks your path!');startTurn()}
+function intent(){const m=B.enemy.moves[B.enemy.turn%B.enemy.moves.length];return m[0]==='attack'?'⚔️ Attack '+(m[1]+B.enemy.str):m[0]==='block'?'🛡️ Block '+m[1]:m[0]==='poison'?'☠️ Poison '+m[1]:'💪 Buff +'+m[1]+' Strength'}
+function startTurn(){B.energy=3+B.nextEnergy;B.nextEnergy=0;B.block=0;drawCards(5);renderBattle()}
+function drawCards(n){for(let i=0;i<n;i++){if(!B.draw.length){B.draw=shuffle(B.discard);B.discard=[]}if(B.draw.length)B.hand.push(B.draw.pop())}}
+function renderBattle(){const e=B.enemy;sync();
+ $('screen').innerHTML='<div id="arena"><div class="fighter"><div class="sprite" id="hero">🧙</div><b>The Ember Wanderer</b><div class="bar"><i style="width:'+(100*S.hp/S.maxhp)+'%"></i></div>❤️ '+S.hp+'/'+S.maxhp+' &nbsp; 🛡️ '+B.block+' &nbsp; 💪 '+S.str+'</div>'
+ +'<div style="font-size:40px">⚡<b>'+B.energy+'</b></div>'
+ +'<div class="fighter"><div class="sprite" id="foe">'+e.art+'</div><b>'+e.n+'</b><div class="bar"><i style="width:'+(100*Math.max(0,e.hp)/e.maxhp)+'%"></i></div>❤️ '+Math.max(0,e.hp)+'/'+e.maxhp+(e.block?' &nbsp;🛡️ '+e.block:'')+(e.vuln?' &nbsp;💔 Vuln '+e.vuln:'')+(e.poison?' &nbsp;☠️ '+e.poison:'')+'<br><span class="intent">Intent: '+intent()+'</span></div></div>'
+ +'<div id="hand">'+B.hand.map((id,i)=>{const c=CARDS[id];return '<div class="card '+c.t+(c.c>B.energy?' disabled':'')+'" onclick="playCard('+i+')"><div class="cost">'+c.c+'</div><h3>'+c.n+'</h3><div class="art">'+c.art+'</div><p>'+c.d+'</p></div>'}).join('')+'</div>'
+ +'<div class="row"><span class="pile">📚 Draw '+B.draw.length+'</span><span>Click a card to play it</span><span class="pile">🗑️ Discard '+B.discard.length+'</span><button onclick="endTurn()">End Turn ▶</button></div>'}
+function floatText(txt,x,y){const d=document.createElement('div');d.className='float';d.textContent=txt;d.style.left=x+'px';d.style.top=y+'px';document.body.appendChild(d);setTimeout(()=>d.remove(),1000)}
+function hit(base){let dmg=base+S.str;if(B.enemy.vuln>0)dmg=Math.floor(dmg*1.5);const absorbed=Math.min(B.enemy.block,dmg);B.enemy.block-=absorbed;dmg-=absorbed;B.enemy.hp-=dmg;log('You deal '+dmg+' damage'+(absorbed?' ('+absorbed+' blocked)':'')+'.');const f=$('foe');if(f){f.classList.add('shake');const r=f.getBoundingClientRect();floatText('-'+dmg,r.left+80,r.top)}}
+function block(n){B.block+=n;log('Gain '+n+' Block.')}
+function heal(n){S.hp=Math.min(S.maxhp,S.hp+n);log('Heal '+n+' HP.');sync()}
+function playCard(i){const id=B.hand[i],c=CARDS[id];if(c.c>B.energy)return;B.energy-=c.c;B.hand.splice(i,1);log('Played '+c.n+'.');c.fn(B);if(!c.exhaust)B.discard.push(id);
+ if(B.enemy.hp<=0)return winBattle();renderBattle()}
+function endTurn(){B.discard.push(...B.hand);B.hand=[];const e=B.enemy;
+ if(e.poison>0){e.hp-=e.poison;log('Poison deals '+e.poison+'.');e.poison--;if(e.hp<=0)return winBattle()}
+ if(e.vuln>0)e.vuln--;e.block=0;const m=e.moves[e.turn%e.moves.length];e.turn++;
+ if(m[0]==='attack'){let dmg=m[1]+e.str;const ab=Math.min(B.block,dmg);B.block-=ab;dmg-=ab;S.hp-=dmg;log(e.n+' attacks for '+dmg+(ab?' ('+ab+' blocked)':'')+'.');const h=$('hero');if(h){h.classList.add('shake');const r=h.getBoundingClientRect();floatText('-'+dmg,r.left+80,r.top)}}
+ else if(m[0]==='block'){e.block+=m[1];log(e.n+' gains '+m[1]+' Block.')}
+ else if(m[0]==='poison'){S.hp-=m[1];log(e.n+' poisons you for '+m[1]+'.')}
+ else{e.str+=m[1];log(e.n+' grows stronger (+'+m[1]+' Strength).')}
+ if(S.hp<=0)return gameOver(false);startTurn()}
+function winBattle(){const gold=B.kind==='BOSS'?100:B.kind==='Elite'?45:20+Math.floor(Math.random()*15);S.gold+=gold;log('🏆 Victory! +'+gold+' gold.');
+ if(B.kind==='BOSS')return gameOver(true);
+ const pool=Object.keys(CARDS).filter(k=>!['strike','defend'].includes(k));const picks=shuffle(pool).slice(0,3);
+ $('screen').innerHTML='<h2 style="text-align:center">🏆 Victory! Choose a card to add to your deck</h2><div class="rewards">'+picks.map(id=>{const c=CARDS[id];return '<div class="card '+c.t+'" onclick="takeCard(\''+id+'\')"><div class="cost">'+c.c+'</div><h3>'+c.n+'</h3><div class="art">'+c.art+'</div><p>'+c.d+'</p></div>'}).join('')+'</div><p style="text-align:center"><button onclick="takeCard(null)">Skip</button></p>'}
+function takeCard(id){if(id){S.deck.push(id);log('Added '+CARDS[id].n+' to deck.')}S.node++;S.floor=S.node+1;showMap()}
+function gameOver(won){sync();$('screen').innerHTML='<h2 style="text-align:center;font-size:44px">'+(won?'👑 THE PYRE TYRANT FALLS!':'💀 YOU DIED')+'</h2><p style="text-align:center;font-size:20px">'+(won?'Emberfall is free. Final deck: '+S.deck.length+' cards, '+S.gold+' gold, '+S.hp+' HP remaining.':'The spire claims another wanderer on floor '+(S.node+1)+'. Your deck had '+S.deck.length+' cards.')+'</p><p style="text-align:center"><button onclick="newRun()">🔥 New Run</button></p>';log(won?'Victory!':'Run over.')}
+newRun();
+</script></body></html>
